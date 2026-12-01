@@ -18,7 +18,7 @@ Tài liệu này tổng hợp toàn bộ quy trình thao tác, kịch bản th�
 * **Terminal 2 (Mininet Topology):**
   ```bash
   cd ~/Projects/DOAN/Topology
-  sudo python3 23521717_custom_topology.py
+  sudo python3 Group1_custom_topology.py
   ```
 
 * **Terminal 3 (Wireshark Monitoring):**

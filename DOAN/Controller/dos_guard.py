@@ -18,7 +18,7 @@ from ryu.ofproto import ofproto_v1_3
 from dos_engine import (BlockFlow, BlockPort, DetectionEngine, DROP, FlowKey,
                         FlowSample, Note, PROTO_ICMP, PROTO_TCP, StartSample, StopSample)
 
-# Cong noi giua cac switch theo 23521717_custom_topology.py. Cac cong con lai la cong bien.
+# Cong noi giua cac switch theo Group1_custom_topology.py. Cac cong con lai la cong bien.
 TRANSIT_PORTS = {1: {1}, 2: {1}}
 
 PRIORITY_MISS = 0

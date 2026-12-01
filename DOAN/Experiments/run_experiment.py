@@ -20,7 +20,7 @@ from functools import partial
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOAN = os.path.dirname(HERE)
 CONTROLLER_DIR = os.path.join(DOAN, "Controller")
-TOPOLOGY_FILE = os.path.join(DOAN, "Topology", "23521717_custom_topology.py")
+TOPOLOGY_FILE = os.path.join(DOAN, "Topology", "Group1_custom_topology.py")
 RESULTS_DIR = os.path.join(HERE, "results")
 
 VICTIM = "10.0.0.4"
