@@ -1,0 +1,268 @@
+=====================================================================
+ KICH BAN QUAY DEMO - PHAT HIEN VA NGAN CHAN DoS TREN SDN (DoS Guard)
+ Do an NT541 - Nhom 1
+=====================================================================
+
+CACH DUNG FILE NAY
+- Mo bang: gedit Demo_DoS_Guard_lenh.txt   (hoac nhap dup trong Files)
+- Moi khoi lenh nam giua 2 dong ----- la mot lan copy.
+- Dong bat dau bang "mininet>" thi chi copy PHAN SAU dau nhac, dan vao Terminal 2.
+- Dan TUNG DONG mot trong mininet> de de quay va thuyet minh.
+- Copy trong gedit: Ctrl+C. Dan vao terminal: Ctrl+Shift+V.
+- Dong bat dau bang "NOI:" la goi y loi thuyet minh, khong phai lenh.
+
+LUU Y QUAN TRONG
+- Go dung "hping3" (co so 3).
+- Trong Wireshark, cot Capture Filter phai TRONG o ca 4 interface.
+- Chuyen sang Terminal 3 NGAY khi Terminal 1 hien [BLOCKED]
+  (rule chan chi ton tai 30 giay o lan dau).
+- Thoi gian chan tang dan theo moi lan tai pham cua cong h1:
+  SYN 30s -> ICMP 60s -> UDP 120s -> rand 240s. Day la tinh nang, hay noi ra.
+- Truoc khi quay that, khoi dong lai Ryu de bo dem vi pham ve 0.
+
+
+=====================================================================
+ A. KHOI DONG (CHUA QUAY)
+=====================================================================
+
+--- TERMINAL 1: Ryu controller ---------------------------------------
+sudo mn -c
+cd ~/NT541-Software-Defined-Networking/DOAN/Controller
+DOS_EVENT_LOG=$HOME/demo_events.csv ryu-manager dos_guard.py
+----------------------------------------------------------------------
+Dung khi thay: DoS Guard: mitigate=True
+KHONG go them gi vao terminal nay.
+
+
+--- TERMINAL 2: Mininet (mo tab moi: Ctrl+Shift+T) -------------------
+cd ~/NT541-Software-Defined-Networking/DOAN/Topology
+sudo python3 Group1_custom_topology.py
+----------------------------------------------------------------------
+
+mininet> net
+mininet> pingall
+mininet> h4 iperf -s -u > /dev/null 2>&1 &
+
+Dung khi: pingall bao 0% dropped; h1 o s1-eth2, h4 o s2-eth2.
+
+
+--- TERMINAL 3: Theo doi bang flow cua s1 ----------------------------
+sudo watch -n 1 "ovs-ofctl -O OpenFlow13 dump-flows s1 | grep -E 'priority=(1|100|110),'"
+----------------------------------------------------------------------
+Man hinh trong la binh thuong (rule priority=1 tu xoa sau 30s khong dung).
+
+
+--- TERMINAL 4: Wireshark (bo qua neu cua so Wireshark dang mo) ------
+sudo -b wireshark > /dev/null 2>&1
+----------------------------------------------------------------------
+
+Trong Wireshark:
+ 1. Nhan F5 de lam moi danh sach interface.
+ 2. Capture -> Options. Bam 1 lan vao s1-eth2 (khong giu Ctrl),
+    roi giu Ctrl bam them: s1-eth1, s2-eth2, Loopback: lo
+    => chi 4 dong duoc boi xanh. KHONG chon "any", "ens33".
+ 3. Keo sang phai, kiem tra cot Capture Filter TRONG o ca 4 dong.
+ 4. (Neu chua co cot Interface) Edit -> Preferences -> Appearance ->
+    Columns -> nut + -> Title: Interface, Type: Custom,
+    Fields: frame.interface_name -> OK.
+
+>>> BAT PHAN MEM QUAY MAN HINH TREN WINDOWS, ROI NHAN START TRONG WIRESHARK <<<
+
+
+=====================================================================
+ B. QUAY - DoS GUARD
+=====================================================================
+
+NOI: Topology gom 2 switch, 4 host. h1 la ke tan cong, h4 la nan nhan,
+     h2 va h3 la nguoi dung hop le. Controller lay thong ke moi giay,
+     thay toc do bat thuong thi lay mau goi de xac nhan, roi cai rule
+     drop ngay tai cong vao cua ke tan cong.
+
+
+--- CANH 1: Luu luong hop le khong bi chan ---------------------------
+mininet> h3 iperf -u -c 10.0.0.4 -b 10M -t 15
+
+Cho lenh chay xong.
+Kiem tra: Terminal 1 KHONG co dong [DETECTED]; Terminal 3 khong co priority=100.
+NOI: Luong UDP 10 Mbps goi lon la luu luong binh thuong, he thong khong chan.
+
+
+--- CANH 2: SYN flood (kich ban chinh) -------------------------------
+mininet> h3 ping -i 0.2 -c 150 10.0.0.4 > /tmp/h3ping.txt &
+mininet> h1 timeout 20 hping3 -q -S -p 80 -i u1000 10.0.0.4 > /dev/null 2>&1 &
+
+Terminal 1 se hien lan luot:
+  [SUSPECT]  s1:2 10.0.0.1->10.0.0.4 ...        (toc do vuot nguong)
+  [SUSPECT]  s2:2 10.0.0.4->10.0.0.1 ...        (luong tra loi cua nan nhan)
+  [CLEARED]  s2:2 ... matched=0/20               (nan nhan KHONG bi chan)
+  [DETECTED] syn_flood ... matched=20/20         (20 goi mau deu la SYN)
+  [BLOCKED]  syn_flood s1:2 ...                  (da cai rule drop)
+
+=> NGAY khi thay [BLOCKED]: chuyen sang Terminal 3, quay dong
+   priority=100,tcp,in_port=2,nw_dst=10.0.0.4 actions=drop
+   va n_packets dang tang.
+
+NOI: Rule chan dat ngay tai cong vao cua h1, khong match IP nguon nen
+     doi IP cung khong thoat. n_packets la so goi bi drop.
+
+Chung minh h1 van di toi host khac duoc (chi chan TCP toi h4):
+mininet> h1 ping -c 3 10.0.0.3
+
+Doi khoang 30 giay cho ping cua h3 ket thuc, roi xem ket qua:
+mininet> sh tail -2 /tmp/h3ping.txt
+
+Ket qua dung: 0% packet loss.
+NOI: Nguoi dung hop le h3 khong bi anh huong trong luc bi tan cong.
+
+
+--- CANH 3: ICMP flood (doi Canh 2 ket thuc han, khoang 25s) ----------
+mininet> h1 timeout 20 hping3 -q --icmp -i u1000 10.0.0.4 > /dev/null 2>&1 &
+
+Khi Terminal 1 hien [BLOCKED] icmp_flood:
+mininet> h1 ping -c 2 10.0.0.4
+mininet> h1 ping -c 2 10.0.0.3
+
+Ket qua dung: ping toi h4 THAT BAI, ping toi h3 THANH CONG.
+NOI: Chi chan dung giao thuc va dung dich bi tan cong.
+
+
+--- CANH 4: UDP flood (doi khoang 25s sau Canh 3) ---------------------
+mininet> h1 timeout 20 hping3 -q --udp -p 80 -i u1000 10.0.0.4 > /dev/null 2>&1 &
+
+Doi Terminal 1 hien [BLOCKED] udp_flood, chuyen sang Terminal 3.
+NOI: UDP khong co co nhu SYN nen khong lay mau; he thong xet toc do
+     vuot nguong 2 chu ky lien tiep.
+
+
+--- CANH 5: Gia IP nguon (doi khoang 25s sau Canh 4) ------------------
+mininet> h1 timeout 20 hping3 -q -S -p 80 --rand-source -i u1000 10.0.0.4 > /dev/null 2>&1 &
+
+Khi Terminal 1 hien [BLOCKED] spoofing va Terminal 3 hien priority=110:
+mininet> h1 ping -c 2 10.0.0.3
+
+Ket qua dung: ping THAT BAI (ca cong cua h1 bi chan).
+NOI: Moi cong bien gan voi mot cap MAC/IP. Qua 20 goi sai trong 1 giay
+     thi chan ca cong, vi khong co IP dich hay giao thuc co dinh de chan hep.
+
+>>> DUNG BAT GOI (nut vuong do trong Wireshark)
+>>> File -> Save As -> /home/an/demo_guard.pcapng
+
+
+=====================================================================
+ C. QUAY - DOI CHUNG VOI CONTROLLER CU
+=====================================================================
+
+--- TERMINAL 2 -------------------------------------------------------
+mininet> exit
+----------------------------------------------------------------------
+
+--- TERMINAL 1: nhan Ctrl+C truoc, roi chay --------------------------
+sudo mn -c
+ryu-manager dos_controller.py
+----------------------------------------------------------------------
+
+--- TERMINAL 2 -------------------------------------------------------
+sudo python3 Group1_custom_topology.py
+----------------------------------------------------------------------
+mininet> pingall
+
+Wireshark: nhan F5, Capture -> Options, chon lai dung 4 interface
+(s1-eth2, s1-eth1, s2-eth2, Loopback: lo), nhan Start.
+Neu hoi luu, chon "Continue without Saving".
+
+mininet> h1 timeout 20 hping3 -q -S -p 80 -i u1000 10.0.0.4 > /dev/null 2>&1 &
+
+Doi 25 giay.
+Ket qua dung: Terminal 1 KHONG co dong phat hien; Terminal 3 KHONG co priority=100.
+NOI: Controller cu dem packet_in, nhung sau goi dau tien rule chuyen tiep
+     da duoc cai nen luu luong tan cong khong len controller nua.
+
+>>> DUNG BAT GOI -> File -> Save As -> /home/an/demo_old.pcapng
+
+
+=====================================================================
+ D. QUAY - PHAN TICH TRONG WIRESHARK
+=====================================================================
+
+File -> Open -> /home/an/demo_guard.pcapng
+Dan lan luot tung bo loc vao o "Apply a display filter", nhan Enter.
+Xem so goi o dong "Displayed: ..." duoi cung.
+
+1. Cac lenh chan controller da gui (FLOW_MOD):
+openflow_v4.type == 14
+
+   Mo chi tiet goi co priority 100: match in_port=2, ipv4_dst=10.0.0.4,
+   hard_timeout=30, KHONG co instruction => trong OpenFlow 1.3 nghia la DROP.
+
+2. Cac goi mau controller da kiem tra (PACKET_IN):
+openflow_v4.type == 10
+
+   Mo mot goi ngay truoc FLOW_MOD chan: ben trong la goi TCP SYN goc
+   tu 10.0.0.1 => controller doc co TCP, khong chi dem so luong.
+
+3. Goi cua h1 toi cong vao s1 (nhieu goi, keo dai ~20s moi dot):
+frame.interface_name == "s1-eth2" && ip.src == 10.0.0.1 && !openflow_v4
+
+4. Goi cua h1 con di tiep sang s2 (it hon nhieu, dung sau ~1-2s):
+frame.interface_name == "s1-eth1" && ip.src == 10.0.0.1 && !openflow_v4
+
+5. Goi RST nan nhan tra loi dung lai sau khi chan:
+frame.interface_name == "s2-eth2" && tcp.flags.reset == 1
+
+6. Ping hop le cua h3 khong bi ngat (icmp.seq lien tuc):
+icmp && ip.src == 10.0.0.3
+
+7. Cac goi co IP nguon gia (chi thay tren s1-eth2):
+!(ip.src == 10.0.0.0/24) && tcp.flags.syn == 1 && !openflow_v4
+
+8. Do thoi gian phat hien:
+   - Loc bo loc so 3, chon goi dau tien, nhan Ctrl+T (dat lam moc).
+   - Doi bo loc thanh: openflow_v4.type == 14
+   - Cot Time cua FLOW_MOD priority 100 = thoi gian tu luc tan cong den luc chan.
+
+9. BIEU DO (hinh quan trong nhat):
+   Statistics -> I/O Graphs -> Interval: 100 ms
+   Them 2 duong (nut +), cot Display Filter:
+     Duong 1 "Toi cong h1":  frame.interface_name == "s1-eth2" && ip.src == 10.0.0.1 && !openflow_v4
+     Duong 2 "Di tiep s2":   frame.interface_name == "s1-eth1" && ip.src == 10.0.0.1 && !openflow_v4
+   Ket qua dung: duong 1 giu deu suot moi dot tan cong, duong 2 roi ve 0 sau moi lan chan.
+
+10. Doi chung: File -> Open -> /home/an/demo_old.pcapng, ve lai I/O Graph nhu muc 9.
+    Ket qua dung: duong s1-eth1 KHONG bao gio roi ve 0.
+
+
+=====================================================================
+ E. KET LUAN (doc khi ket thuc video)
+=====================================================================
+
+NOI:
+- Tren 39 lan chay voi --flood, bang thong cua h2 khi bi tan cong tang tu
+  khoang 89-90 Mbps (controller cu) len 95-97 Mbps (DoS Guard).
+- Thoi gian phat hien trung binh: SYN 1,22s; UDP 1,92s; ICMP 0,64s; gia IP 0,03s.
+- Luu luong hop le khong bi chan lan nao; nan nhan h4 khong bi chan nham.
+- Gioi han: con khoang trong 9,25s khi chan lai sau lan het han dau tien;
+  chua phat hien ACK/RST/FIN flood.
+
+
+=====================================================================
+ F. XU LY SU CO KHI QUAY
+=====================================================================
+
+- Wireshark chi bat duoc 0-1 goi tan cong:
+    Capture Filter chua xoa. Dung bat, xoa trang cot Capture Filter, Start lai.
+- Wireshark khong thay s1-eth*:
+    Mininet chua chay hoac danh sach cu. Nhan F5 trong Wireshark.
+- Ryu bao "Unable to contact" / switch khong ket noi:
+    sudo mn -c da tat Ryu. Chay lai Ryu SAU mn -c, roi moi chay topology.
+- "bash: hping: command not found":
+    Go thieu so 3. Lenh dung la hping3.
+- Terminal 3 trong khi dang tan cong:
+    Rule chan da het han (30s). Lan sau chuyen sang Terminal 3 ngay khi thay [BLOCKED].
+- Bo loc ip.src == 10.0.0.1 hien toan OFPT_PACKET_IN:
+    Them "&& !openflow_v4" vao cuoi bo loc.
+- Cong 6653 hien la TCP thuong, khong phai OpenFlow:
+    Chuot phai vao goi -> Decode As -> OpenFlow.
+- Wireshark bi giat:
+    Giu toc do -i u1000, khong dung --flood khi quay.
+- Nhieu dong "Stopped  sudo wireshark":
+    sudo pkill -9 wireshark   roi mo lai bang:   sudo -b wireshark > /dev/null 2>&1
